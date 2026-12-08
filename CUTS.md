@@ -18,4 +18,4 @@
 | `pour_return_same_pen` | 浇注重量与余料回称须同笔对齐 |
 | `demold_check_next_mold` | 脱模未点检禁开下一模 |
 
-现状：上列规则在 `backend/open_cuts/` 中仅占位注册，主链路已在 `actions_svc` / `qa` / `cure` 中实现部分子集，供后续出题嵌入。
+现状：上列规则在 `backend/open_cuts/` 中以占位注册为主，主链路已在 `actions_svc` / `qa` / `cure` 中实现部分子集。其中 resincast-15「脱模未点检禁开下一模」已落地（`backend/casting/demold.py` 与 `actions_svc` 的 BEGIN IMMEDIATE 写事务门闩）：三格点检同笔原子写入、未勾齐只进影子下一模条、勾齐且离房后原子升正，并发对打串行化，硬度合格不得替代点检。

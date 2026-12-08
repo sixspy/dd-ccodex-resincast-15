@@ -14,6 +14,7 @@ from backend.config import (
 from backend.db import row_to_dict, utc_now
 from backend.rules import RuleError, require_non_empty
 from backend import validators as vld
+from backend.casting import demold as demold_svc
 
 
 def _job_row(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]:
@@ -38,6 +39,7 @@ def list_jobs(
     conn: sqlite3.Connection,
     *,
     status: str | None = None,
+    queue: str | None = None,
     limit: int = 80,
 ) -> list[dict[str, Any]]:
     limit = max(1, min(limit, 200))
@@ -66,11 +68,17 @@ def list_jobs(
             """,
             (limit,),
         ).fetchall()
-    return [row_to_dict(r) for r in rows]  # type: ignore[misc]
+    items = [demold_svc.decorate_row(conn, row_to_dict(r)) for r in rows]  # type: ignore[misc]
+    if queue == "formal":
+        # 正式队列栏不含影子条；只返回可开浇/已在制的正式工单
+        items = [j for j in items if int(j.get("shadow_schedule") or 0) == 0]
+    elif queue == "shadow":
+        items = [j for j in items if int(j.get("shadow_schedule") or 0) == 1]
+    return items
 
 
 def get_job(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]:
-    return _job_row(conn, job_id)
+    return demold_svc.decorate_row(conn, _job_row(conn, job_id))
 
 
 def timeline(conn: sqlite3.Connection, job_id: int) -> list[dict[str, Any]]:
@@ -145,6 +153,8 @@ def create_draft_job(
         ),
     )
     job_id = int(cur.lastrowid)
+    # 同模具上一模门闩未开（脱模未点检/房位灯未灭）时，新工单落影子下一模条
+    demold_svc.mark_next_shadow_if_blocked(conn, job_id)
     append_timeline(conn, job_id, "建档", f"冷铸工单 {code} 已登记")
     conn.commit()
     return get_job(conn, job_id)
@@ -165,7 +175,12 @@ def metrics_buckets(conn: sqlite3.Connection) -> dict[str, int]:
         ).fetchone()[0]
         out[key] = int(n)
     out["draft"] = conn.execute(
-        "SELECT COUNT(*) FROM casting_jobs WHERE status = ?", (JOB_STATUS_DRAFT,)
+        "SELECT COUNT(*) FROM casting_jobs WHERE status = ? AND COALESCE(shadow_schedule,0) = 0",
+        (JOB_STATUS_DRAFT,),
+    ).fetchone()[0]
+    # 影子下一模条单独成桶，绝不并入任何正式浇注计数
+    out["shadow_schedule"] = conn.execute(
+        "SELECT COUNT(*) FROM casting_jobs WHERE COALESCE(shadow_schedule,0) = 1"
     ).fetchone()[0]
     out["total_active"] = sum(
         out[k] for k in ("pouring", "curing", "demold_pending", "release_ready")
@@ -174,16 +189,15 @@ def metrics_buckets(conn: sqlite3.Connection) -> dict[str, int]:
 
 
 def mark_demold_checked(conn: sqlite3.Connection, job_id: int, operator: str) -> dict[str, Any]:
-    job = _job_row(conn, job_id)
-    if job["status"] != JOB_STATUS_DEMOLD:
-        raise RuleError("仅待脱模工单可点检")
-    conn.execute(
-        "UPDATE casting_jobs SET demold_checked = 1, updated_at = ?, operator = ? WHERE id = ?",
-        (utc_now(), operator, job_id),
+    """兼容入口：旧的单点旗标改为三格同笔原子点检（不允许只翻一个布尔）。"""
+    return demold_svc.submit_demold_check(
+        conn,
+        job_id,
+        pins_reset=True,
+        parting_face_clean=True,
+        residue_cleared=True,
+        operator=operator,
     )
-    append_timeline(conn, job_id, "脱模点检", "脱模点检已完成")
-    conn.commit()
-    return get_job(conn, job_id)
 
 
 def archive_job(conn: sqlite3.Connection, job_id: int, operator: str) -> dict[str, Any]:

@@ -130,10 +130,40 @@ CREATE TABLE IF NOT EXISTS job_timeline (
   at TEXT NOT NULL
 );
 
+-- 脱模点检三格：销钉复位 / 分型面清洁 / 残料清除。三格同笔原子写入，缺一退回。
+CREATE TABLE IF NOT EXISTS demold_checks (
+  id INTEGER PRIMARY KEY,
+  job_id INTEGER NOT NULL UNIQUE REFERENCES casting_jobs(id),
+  pins_reset INTEGER NOT NULL DEFAULT 0,
+  parting_face_clean INTEGER NOT NULL DEFAULT 0,
+  residue_cleared INTEGER NOT NULL DEFAULT 0,
+  checked_at TEXT NOT NULL,
+  operator TEXT DEFAULT ''
+);
+
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON casting_jobs(status);
 CREATE INDEX IF NOT EXISTS idx_claims_active ON mold_claims(mold_id, active);
 CREATE INDEX IF NOT EXISTS idx_bays_status ON cure_bays(status);
 """
+
+# 增量迁移：老库补列。影子下一模条标记，1=仍停在影子条，0=已原子升正。
+_ADDITIONAL_MIGRATIONS = (
+    """
+    ALTER TABLE casting_jobs
+    ADD COLUMN shadow_schedule INTEGER NOT NULL DEFAULT 0
+    """,
+)
+
+
+def _run_migrations(conn: sqlite3.Connection) -> None:
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(casting_jobs)").fetchall()}
+    for stmt in _ADDITIONAL_MIGRATIONS:
+        if "ADD COLUMN" in stmt:
+            col = stmt.split("ADD COLUMN", 1)[1].strip().split()[0]
+            if col in cols:
+                continue
+        conn.execute(stmt)
+    conn.commit()
 
 
 def utc_now() -> str:
@@ -143,15 +173,18 @@ def utc_now() -> str:
 def connect(path: Path | None = None) -> sqlite3.Connection:
     p = path or db_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(p), check_same_thread=False)
+    conn = sqlite3.connect(str(p), check_same_thread=False, timeout=15.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    # 门闩争用时等待写锁，而不是立刻抛 database is locked
+    conn.execute("PRAGMA busy_timeout = 15000")
     return conn
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
     conn.commit()
+    _run_migrations(conn)
 
 
 def _insert_user(conn: sqlite3.Connection, row: dict[str, Any]) -> None:

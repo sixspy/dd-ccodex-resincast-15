@@ -136,6 +136,11 @@ def try_mark_release(
         ).fetchone()
     if not int(stamp["vacuum_stamp"]) or not int(stamp["hardness_stamp"]):
         raise RuleError("出库戳记不完整：须同时具备真空与硬度双戳")
+    # 硬度合格只说明样块，绝不代替脱模点检（销钉复位/分型面/残料三格）
+    from backend.casting import demold as demold_svc
+
+    if not demold_svc.is_demold_check_complete(conn, job_id):
+        raise RuleError("硬度合格不能代替脱模点检：脱模三格未勾齐")
     now = utc_now()
     conn.execute(
         """

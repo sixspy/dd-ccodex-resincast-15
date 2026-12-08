@@ -150,3 +150,18 @@
   border: 1px solid #ffb74d;
   border-radius: 14px;
 }
+
+/* resincast-15 影子条与门闩标记 */
+.rc-tag {
+  display: inline-block;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.rc-tag-ok { background: rgba(56, 142, 60, 0.3); color: #c8e6c9; border: 1px solid rgba(102, 187, 106, 0.5); }
+.rc-tag-block { background: rgba(198, 40, 40, 0.3); color: #ffcdd2; border: 1px solid rgba(239, 83, 80, 0.5); }
+.rc-tag-muted { background: rgba(255, 255, 255, 0.08); color: #b0a89a; border: 1px solid rgba(255, 255, 255, 0.15); }
+.rc-row-shadow { opacity: 0.85; }
+.rc-hint { font-size: 0.82rem; color: #b0a89a; margin-top: 0.5rem; }
+.rc-card-warn { border-color: rgba(239, 83, 80, 0.6); background: rgba(198, 40, 40, 0.12); }

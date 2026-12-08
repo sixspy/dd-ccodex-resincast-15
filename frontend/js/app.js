@@ -11,6 +11,7 @@ createApp({
       tiles: {},
       busyBays: 0,
       lowPails: 0,
+      shadowSchedule: 0,
       jobs: [],
       bays: [],
       pails: [],
@@ -22,6 +23,7 @@ createApp({
       modal: null,
       pourForm: { job_id: 1, vacuum_kpa: 90, clamp_ok: true },
       claimForm: { job_id: 1, mold_id: 1, lane: 'A' },
+      demoldForm: { job_id: 1, pins_reset: true, parting_face_clean: true, residue_cleared: true },
     };
   },
   async mounted() {
@@ -44,6 +46,7 @@ createApp({
       this.tiles = m.tiles;
       this.busyBays = m.busy_bays;
       this.lowPails = m.low_pails;
+      this.shadowSchedule = m.shadow_schedule || 0;
       const j = await RcApi.jobs();
       this.jobs = j.items;
       const b = await RcApi.bays();
@@ -59,7 +62,24 @@ createApp({
     },
     openPour() { this.modal = 'pour'; },
     openClaim() { this.modal = 'claim'; },
+    openDemold() { this.modal = 'demold'; },
     closeModal() { this.modal = null; },
+    async submitDemold() {
+      try {
+        await RcApi.demoldCheck(this.demoldForm.job_id, {
+          pins_reset: this.demoldForm.pins_reset,
+          parting_face_clean: this.demoldForm.parting_face_clean,
+          residue_cleared: this.demoldForm.residue_cleared,
+        });
+        this.flash = '脱模点检三格已同笔提交，影子下一模满足条件即升正';
+        this.flashErr = false;
+        this.closeModal();
+        await this.refresh();
+      } catch (e) {
+        this.flash = e.message;
+        this.flashErr = true;
+      }
+    },
     async submitPour() {
       try {
         await RcApi.pour(this.pourForm);
@@ -103,7 +123,8 @@ createApp({
         </header>
         <div v-if="flash" :class="['rc-flash', flashErr ? 'err' : 'ok']">{{ flash }}</div>
         <metric-dashboard v-show="tab==='dash'" :tiles="tiles" :busy-bays="busyBays" :low-pails="lowPails"
-          @open-pour="openPour" @open-claim="openClaim" />
+          :shadow-schedule="shadowSchedule"
+          @open-pour="openPour" @open-claim="openClaim" @open-demold="openDemold" />
         <jobs-desk v-show="tab==='jobs'" :items="jobs" />
         <cure-desk v-show="tab==='cure'" :items="bays" />
         <inventory-desk v-show="tab==='inv'" :items="pails" />
@@ -126,6 +147,17 @@ createApp({
             <div class="rc-field"><label>模具ID</label><input type="number" v-model.number="claimForm.mold_id" /></div>
             <div class="rc-field"><label>车道</label><input v-model="claimForm.lane" /></div>
             <button class="rc-btn-primary" @click="submitClaim">确认占用</button>
+            <button class="rc-btn-ghost" @click="closeModal">取消</button>
+          </div>
+        </div>
+        <div v-if="modal==='demold'" class="rc-modal-backdrop" @click.self="closeModal">
+          <div class="rc-modal">
+            <h2>脱模点检（三格同笔，缺一退回）</h2>
+            <div class="rc-field"><label>待脱模工单ID</label><input type="number" v-model.number="demoldForm.job_id" /></div>
+            <div class="rc-field"><label><input type="checkbox" v-model="demoldForm.pins_reset" /> 销钉复位</label></div>
+            <div class="rc-field"><label><input type="checkbox" v-model="demoldForm.parting_face_clean" /> 分型面清洁</label></div>
+            <div class="rc-field"><label><input type="checkbox" v-model="demoldForm.residue_cleared" /> 残料清除</label></div>
+            <button class="rc-btn-primary" @click="submitDemold">同笔提交点检</button>
             <button class="rc-btn-ghost" @click="closeModal">取消</button>
           </div>
         </div>

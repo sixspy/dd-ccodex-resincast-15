@@ -137,6 +137,7 @@ def api_metrics_summary(
             "合格待出": buckets["release_ready"],
         },
         "buckets": buckets,
+        "shadow_schedule": buckets.get("shadow_schedule", 0),
         "busy_bays": busy_bays,
         "low_pails": low_pails,
     }
@@ -145,11 +146,12 @@ def api_metrics_summary(
 @app.get("/api/jobs")
 def api_jobs(
     status: str | None = None,
+    queue: str | None = None,
     authorization: str | None = Header(None),
     x_token: str | None = Header(None),
 ):
     _user(authorization, x_token)
-    items = job_svc.list_jobs(conn(), status=status)
+    items = job_svc.list_jobs(conn(), status=status, queue=queue)
     return {"ok": True, "items": items}
 
 
@@ -207,7 +209,7 @@ def api_claim_mold(
     x_token: str | None = Header(None),
 ):
     user = _user(authorization, x_token, write=True)
-    actions_svc.pre_demold_gate_for_next(conn(), body.mold_id, user["username"])
+    # 门闩只走 claim_mold 内的 BEGIN IMMEDIATE 事务这一道，不做游离预检混用
     result = actions_svc.claim_mold(
         conn(),
         mold_id=body.mold_id,
@@ -292,6 +294,33 @@ def api_enter_demold(
 ):
     user = _user(authorization, x_token, write=True)
     job = actions_svc.enter_demold(conn(), job_id, user["username"])
+    return {"ok": True, "job": job}
+
+
+class DemoldCheckBody(BaseModel):
+    pins_reset: bool
+    parting_face_clean: bool
+    residue_cleared: bool
+
+
+@app.post("/api/actions/demold-check/{job_id}")
+def api_demold_check(
+    job_id: int,
+    body: DemoldCheckBody,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    user = _user(authorization, x_token, write=True)
+    from backend.casting import demold as demold_svc
+
+    job = demold_svc.submit_demold_check(
+        conn(),
+        job_id,
+        pins_reset=body.pins_reset,
+        parting_face_clean=body.parting_face_clean,
+        residue_cleared=body.residue_cleared,
+        operator=user["username"],
+    )
     return {"ok": True, "job": job}
 
 
@@ -407,6 +436,10 @@ def api_handbook(
     sections = ref_catalog.handbook_sections()
     for i, p in enumerate(ops_manual.chunk(12), start=1):
         sections.append({"id": f"ops-{i}", "title": f"班务口播 {i}", "body": p})
+    # 脱模点检警示段（含「口诀不等于点检」）必须直达须知页
+    for i, p in enumerate(ops_manual.all_paragraphs(), start=1):
+        if "口诀不等于点检" in p:
+            sections.append({"id": f"ops-demold-{i}", "title": f"脱模点检口播警示 {i}", "body": p})
     return {"ok": True, "sections": sections}
 
 

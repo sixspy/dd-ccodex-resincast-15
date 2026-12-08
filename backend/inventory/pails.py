@@ -36,7 +36,11 @@ def get_pail(conn: sqlite3.Connection, pail_id: int) -> dict[str, Any]:
 
 
 def deduct_remain(
-    conn: sqlite3.Connection, pail_id: int, used_kg: float, operator: str
+    conn: sqlite3.Connection,
+    pail_id: int,
+    used_kg: float,
+    operator: str,
+    job_id: int | None = None,
 ) -> dict[str, Any]:
     used = require_positive(used_kg, "扣减量须为正")
     pail = get_pail(conn, pail_id)
@@ -53,13 +57,14 @@ def deduct_remain(
         """,
         (new_remain, status, pail_id),
     )
-    conn.execute(
-        """
-        INSERT INTO pour_events (job_id, event_type, detail, recorded_at, operator)
-        VALUES (0, '料桶扣减', ?, ?, ?)
-        """,
-        (f"桶 {pail['pail_code']} 扣 {used}kg", utc_now(), operator),
-    )
+    if job_id:
+        conn.execute(
+            """
+            INSERT INTO pour_events (job_id, event_type, detail, recorded_at, operator)
+            VALUES (?, '料桶扣减', ?, ?, ?)
+            """,
+            (job_id, f"桶 {pail['pail_code']} 扣 {used}kg", utc_now(), operator),
+        )
     conn.commit()
     return get_pail(conn, pail_id)
 

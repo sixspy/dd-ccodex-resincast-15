@@ -3,5 +3,7 @@ const QaDesk = {
   template: `
     <div class="rc-card"><h2>硬度样</h2>
       <table class="rc-table"><thead><tr><th>样号</th><th>工单</th><th>结果</th></tr></thead>
-      <tbody><tr v-for="s in items" :key="s.id"><td>{{ s.sample_code }}</td><td>{{ s.job_code }}</td><td>{{ s.result }}</td></tr></tbody></table></div>`
+      <tbody><tr v-for="s in items" :key="s.id"><td>{{ s.sample_code }}</td><td>{{ s.job_code }}</td><td>{{ s.result }}</td></tr></tbody></table>
+      <p class="rc-hint">硬度合格只说明随模样块，不能代替销钉复位等脱模点检；脱模三格未勾齐不得开下一模。</p>
+    </div>`
 };
